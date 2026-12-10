@@ -1,0 +1,47 @@
+[package]
+name = "transcriber"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Self-hosted Whisper transcription and conversation analysis service"
+repository = "https://github.com/sshine/transcriber"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+hound = "3"
+reqwest = { version = "0.13", default-features = false, features = [
+  "json",
+  "native-tls",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sherpa-onnx = { version = "=2.0.3", default-features = false, features = [
+  "shared",
+] }
+sqlx = { version = "0.9", default-features = false, features = [
+  "runtime-tokio",
+  "sqlite",
+  "chrono",
+] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.30"
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-http = { version = "0.7", features = ["trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+whisper-rs = "0.16"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[lints.rust]
+unused_must_use = "deny"
+
+[lints.clippy]
+expect_used = "deny"

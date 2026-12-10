@@ -1,0 +1,94 @@
+name: Release
+
+# A GitHub release is the trigger for the binary cache: it builds the CLI and
+# the full service closure, then pushes both to Attic. If ATTIC_TOKEN is not
+# configured the build still succeeds and the release is still created; only
+# the cache push is skipped.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    env:
+      ATTIC_SERVER: ${{ vars.ATTIC_SERVER || 'https://cache.shine.town' }}
+      ATTIC_CACHE: ${{ vars.ATTIC_CACHE || 'transcriber' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, 2026-07-17
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5, 2026-11-11
+        with:
+          # The runner image has /run/systemd/system but no working systemd, so
+          # the daemon install leaves a root-owned store the job cannot use.
+          install_options: --no-daemon
+          extra_nix_config: |
+            keep-env-derivations = true
+            keep-outputs = true
+
+      - name: Restore and save Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2, 2026-01-30
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock', '**/Cargo.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 2G
+          purge: true
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-last-accessed: P1DT12H
+          purge-primary-key: never
+
+      - name: Build the CLI and the full service closure
+        run: |
+          nix build .#transcriber .#transcriber-full --print-out-paths \
+            | tee /tmp/store-paths.txt
+
+      - name: Push the closure to Attic
+        env:
+          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+        run: |
+          if [ -z "${ATTIC_TOKEN:-}" ]; then
+            echo "::warning::ATTIC_TOKEN is not set; skipping the binary cache push."
+            echo "Create the cache and add ATTIC_TOKEN as a repository secret."
+            exit 0
+          fi
+          nix shell nixpkgs#attic-client -c \
+            attic login shine "$ATTIC_SERVER" "$ATTIC_TOKEN"
+          nix shell nixpkgs#attic-client -c \
+            attic push "$ATTIC_CACHE" $(cat /tmp/store-paths.txt)
+
+      - name: Write release metadata
+        run: |
+          mkdir -p dist
+          {
+            echo "The Nix closures for this release are in the Attic cache."
+            echo
+            echo "  attic login shine ${ATTIC_SERVER}"
+            echo "  attic use ${ATTIC_CACHE}"
+            echo
+            echo "Store paths:"
+            sed 's/^/  /' /tmp/store-paths.txt
+          } > dist/README.txt
+          nix path-info --json $(cat /tmp/store-paths.txt) > dist/store-paths.json
+          ( cd dist && sha256sum README.txt store-paths.json > SHA256SUMS )
+
+      - name: Attach cache metadata to the release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2, 2026-07-13
+        with:
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            dist/README.txt
+            dist/store-paths.json
+            dist/SHA256SUMS

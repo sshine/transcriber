@@ -1,0 +1,11 @@
+/target
+/result
+/result-*
+/.direnv
+/models
+*.wav
+*.flac
+*.ogg
+*.opus
+*.mp3
+*.m4a
