@@ -26,6 +26,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, 2026-07-17
+        with:
+          # A release event checks out its tag; a manual run checks out the tag
+          # named in the input, falling back to the default branch.
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5, 2026-11-11
         with:
@@ -64,6 +68,10 @@ jobs:
           fi
           nix shell nixpkgs#attic-client -c \
             attic login shine "$ATTIC_SERVER" "$ATTIC_TOKEN"
+          # Creating an existing cache is an error; the push below is the real
+          # check that the token has write access.
+          nix shell nixpkgs#attic-client -c \
+            attic cache create "$ATTIC_CACHE" || true
           nix shell nixpkgs#attic-client -c \
             attic push "$ATTIC_CACHE" $(cat /tmp/store-paths.txt)
 
