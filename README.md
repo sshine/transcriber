@@ -80,7 +80,6 @@ consumer's build closure.
 
 The source-built packages remain available as `transcriber` and
 `transcriber-full` for development and for platforms without a release asset.
-There is no Attic or other external cache dependency.
 
 ## API
 
