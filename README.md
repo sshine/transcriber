@@ -61,21 +61,26 @@ fetched by Nix and loaded by `whisper-rs` and `sherpa-onnx`; there is no LLM
 API call and no API key. `TRANSCRIBER_TOKEN` is only an optional bearer token
 for the HTTP endpoint itself.
 
-## Binary cache
+## GitHub Releases binary cache
 
-A GitHub release builds the CLI and the full service closure and pushes both to
-the Attic cache at `https://cache.shine.town`. The release workflow needs the
-`ATTIC_TOKEN` repository secret and a cache named `transcriber`:
+Each release publishes a prebuilt `transcriber-v<version>-x86_64-linux.tar.gz`
+and its checksum. This is the GitHub Releases binary cache pattern: `nix/release.nix`
+pins the tarball with `fetchurl`, `autoPatchelfHook` patches it against the
+consumer's libraries, and `transcriber-full-bin` adds the model environment.
 
 ```sh
-attic login shine https://cache.shine.town "$ATTIC_TOKEN"
-attic cache create transcriber
-attic push transcriber $(nix build .#transcriber .#transcriber-full --print-out-paths)
+nix run github:sshine/transcriber#transcriber-bin -- --version
+nix build github:sshine/transcriber#transcriber-full-bin
 ```
 
-Once the cache exists, consumers add it with `attic use transcriber` or a
-`substituters` entry. Without the secret the release still builds and publishes
-its metadata; only the cache push is skipped.
+`version` and the tarball hashes in `nix/release.nix` deliberately name the last
+published release, not the working tree. Bump them after publishing a tag; the
+release workflow builds and attaches the tarball, so no Rust toolchain enters a
+consumer's build closure.
+
+The source-built packages remain available as `transcriber` and
+`transcriber-full` for development and for platforms without a release asset.
+There is no Attic or other external cache dependency.
 
 ## API
 

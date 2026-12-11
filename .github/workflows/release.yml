@@ -1,9 +1,8 @@
 name: Release
 
-# A GitHub release is the trigger for the binary cache: it builds the CLI and
-# the full service closure, then pushes both to Attic. If ATTIC_TOKEN is not
-# configured the build still succeeds and the release is still created; only
-# the cache push is skipped.
+# A GitHub release publishes the prebuilt binary tarball. The tarball is the
+# binary cache: nix/release.nix pins it with fetchurl and autoPatchelf, so a
+# consumer does not compile Whisper, sherpa-onnx or the Rust workspace.
 on:
   release:
     types: [published]
@@ -17,18 +16,17 @@ permissions:
   contents: write
 
 jobs:
-  cache:
+  release:
     runs-on: ubuntu-latest
     env:
-      ATTIC_SERVER: ${{ vars.ATTIC_SERVER || 'https://cache.shine.town' }}
-      ATTIC_CACHE: ${{ vars.ATTIC_CACHE || 'transcriber' }}
+      RELEASE_VERSION: ${{ inputs.tag || github.ref_name }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, 2026-07-17
         with:
           # A release event checks out its tag; a manual run checks out the tag
-          # named in the input, falling back to the default branch.
+          # named in the input.
           ref: ${{ inputs.tag || github.ref }}
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5, 2026-11-11
@@ -52,51 +50,34 @@ jobs:
           purge-last-accessed: P1DT12H
           purge-primary-key: never
 
-      - name: Build the CLI and the full service closure
+      - name: Build the prebuilt transcriber tarball
         run: |
-          nix build .#transcriber .#transcriber-full --print-out-paths \
-            | tee /tmp/store-paths.txt
-
-      - name: Push the closure to Attic
-        env:
-          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
-        run: |
-          if [ -z "${ATTIC_TOKEN:-}" ]; then
-            echo "::warning::ATTIC_TOKEN is not set; skipping the binary cache push."
-            echo "Create the cache and add ATTIC_TOKEN as a repository secret."
-            exit 0
-          fi
-          nix shell nixpkgs#attic-client -c \
-            attic login shine "$ATTIC_SERVER" "$ATTIC_TOKEN"
-          # Creating an existing cache is an error; the push below is the real
-          # check that the token has write access.
-          nix shell nixpkgs#attic-client -c \
-            attic cache create "$ATTIC_CACHE" || true
-          nix shell nixpkgs#attic-client -c \
-            attic push "$ATTIC_CACHE" $(cat /tmp/store-paths.txt)
-
-      - name: Write release metadata
-        run: |
+          nix build .#transcriber
           mkdir -p dist
-          {
-            echo "The Nix closures for this release are in the Attic cache."
-            echo
-            echo "  attic login shine ${ATTIC_SERVER}"
-            echo "  attic use ${ATTIC_CACHE}"
-            echo
-            echo "Store paths:"
-            sed 's/^/  /' /tmp/store-paths.txt
-          } > dist/README.txt
-          nix path-info --json $(cat /tmp/store-paths.txt) > dist/store-paths.json
-          ( cd dist && sha256sum README.txt store-paths.json > SHA256SUMS )
+          cp -L result/bin/.transcriber-wrapped dist/transcriber
+          name="transcriber-${RELEASE_VERSION}-x86_64-linux.tar.gz"
+          tar -czf "dist/$name" -C dist transcriber
+          ( cd dist && sha256sum "$name" > "$name.sha256" )
+          cat > dist/README.txt <<EOF
+          Prebuilt transcriber ${RELEASE_VERSION} for x86_64-linux.
 
-      - name: Attach cache metadata to the release
+          The flake pins this tarball in nix/release.nix as transcriber-bin and
+          transcriber-full-bin, so Nix consumers do not compile the Rust
+          workspace or the native ASR engines. The service models are still Nix
+          derivations and are added by transcriber-full-bin.
+
+            nix run github:sshine/transcriber#transcriber-bin -- --version
+          EOF
+          ( cd dist && sha256sum "$name" > SHA256SUMS )
+
+      - name: Attach the binary to the release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2, 2026-07-13
         with:
           generate_release_notes: true
           overwrite_files: true
           files: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
             dist/README.txt
-            dist/store-paths.json
             dist/SHA256SUMS

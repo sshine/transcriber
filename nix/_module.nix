@@ -7,7 +7,7 @@
 }:
 let
   cfg = config.services.transcriber;
-  defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.transcriber-full;
+  defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.transcriber-full-bin;
   dataDir = "/var/lib/transcriber";
 in
 {
